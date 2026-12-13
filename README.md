@@ -1,6 +1,6 @@
 # Wallrace
 
-A Flutter wall-racing game with local duels, 32 deterministic offline bots, a four-player Center Rush mode, and direct Wi-Fi multiplayer.
+A Flutter wall-racing game with local duels, 32 deterministic offline bots, four tactical puzzles, and direct Wi-Fi multiplayer.
 
 ## Android
 
@@ -36,6 +36,17 @@ Use `flutter run -d web-server` to open the app manually in another browser. To 
 The host device runs the match over the local network. Internet access and a separate computer or lobby process are unnecessary. Guest Wi-Fi that isolates devices can prevent joining. Use **Play a bot** from Multiplayer to start an offline match while waiting or after a failed connection.
 
 The native app hosts Wi-Fi games. The web build can join when the browser allows access to the host’s local WebSocket endpoint.
+
+## Puzzles, Blitz, and replays
+
+- **Puzzles** gives you four fixed positions to solve in a limited number of moves. Use a hint or retry the position as needed.
+- **Blitz duel** gives each player 30 seconds per turn. Enable it before a local or bot match, or select **Host a Blitz duel** when creating a Wi-Fi match. Running out of time loses the duel.
+- In a completed Wi-Fi match, both players can request a **Rematch** and swap starting seats. If your opponent disconnects during a match, **Finish against bot** keeps the board and wall counts. Use the same app version on both devices for Blitz and rematches.
+- Choose **Save replay** after a completed match. Open **Replays** to step through moves, see grades and engine suggestions, or delete saved matches. Replay storage is local to the app or browser.
+
+### Keyboard controls
+
+Focus the board, use the arrow keys to select a tile or wall intersection, and press Enter or Space to play. H selects horizontal walls, V selects vertical walls, and M or Escape returns to Move. Press Enter once to preview a selected wall and again to place it.
 
 ## Rules
 

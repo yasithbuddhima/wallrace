@@ -1,6 +1,6 @@
 # Wallrace public release checklist
 
-Android 1.1.0 · version code 2 · dev.wallrace.game
+Android 1.2.0 · version code 3 · dev.wallrace.game
 
 ## Release documents
 
@@ -10,7 +10,7 @@ Android 1.1.0 · version code 2 · dev.wallrace.game
 | [Privacy policy](privacy-policy.html) | Fill in the publisher details, then host this page at the public policy URL |
 | [Data safety and App content worksheet](data-safety.md) | Draft Console declarations and reviewer instructions |
 
-The current APK is a debug-signed sideload build. The APK targets API 36 and passed native-library and ZIP alignment checks for 16 KB pages. The 15 automated tests include a two-peer LAN test. Two-phone testing and checks on the final Play bundle remain open. [Target API requirement](https://support.google.com/googleplay/android-developer/answer/11926878) · [16 KB verification](https://developer.android.com/guide/practices/page-sizes)
+The current APK is a debug-signed sideload build. The APK targets API 36 and passed native-library and ZIP alignment checks for 16 KB pages. The automated tests include LAN rematches, Blitz timeouts, bot takeover, puzzle solutions, local replay storage, and keyboard controls. Two-phone testing and checks on the final Play bundle remain open. [Target API requirement](https://support.google.com/googleplay/android-developer/answer/11926878) · [16 KB verification](https://developer.android.com/guide/practices/page-sizes)
 
 ## Publisher details and privacy policy
 
@@ -33,7 +33,7 @@ The current APK is a debug-signed sideload build. The APK targets API 36 and pas
 ## Signed Android App Bundle
 
 - [ ] Configure release signing with the publisher’s Play upload key. Keep its keystore and passwords outside version control.
-- [ ] Build the release Android App Bundle. If version code 2 is already used in Play Console, increment it before building.
+- [ ] Build the release Android App Bundle. If version code 3 is already used in Play Console, increment it before building.
 - [ ] Verify the bundle signature and check that bundletool reports PAGE_ALIGNMENT_16K. Use a Play-generated install for device testing.
 - [ ] Upload the signed bundle to a testing track and confirm Play App Signing and the pre-launch report in Play Console.
 
@@ -47,10 +47,12 @@ The current APK is a debug-signed sideload build. The APK targets API 36 and pas
 | Two phones on the same Wi-Fi | The guest joins using the invite code. Moves and walls appear on both boards and the winner agrees on both devices. |
 | Two phones on a phone hotspot | The guest joins the host’s invite and can finish a match. |
 | Failed invite and disconnection | An invalid or unreachable invite shows a useful message. The lobby offers **Play a bot** and can start a new session. |
+| Rematch and bot takeover | A rematch swaps the first player. A bot can take over a disconnected opponent’s seat without resetting the board. |
+| Puzzles, Blitz, and replays | A solved puzzle advances, a Blitz timeout ends the duel, and a saved replay is available after restarting the app. |
 | Store installation and small-screen layout | A Play-generated install starts successfully. The move and wall controls are usable on a narrow phone. |
 
 - [ ] Record the build version, device models, Android versions, network setup, result, and issue details for each test.
 - [ ] If the publisher uses a personal developer account created after November 13, 2023, run a closed test with at least 12 testers opted in continuously for 14 days, then apply for production access.
 - [ ] Complete the listing, privacy policy, Data safety, content rating, and applicable App content declarations. Review the release and submit it for production review once the account and app are eligible.
 
-[Testing requirements for new personal developer accounts](https://support.google.com/googleplay/android-developer/answer/14151465) · [Play Console release process](https://support.google.com/googleplay/android-developer/answer/9859348)
+[Optional Play Games on PC testing](https://developer.android.com/games/playgames/development-test) · [Testing requirements for new personal developer accounts](https://support.google.com/googleplay/android-developer/answer/14151465) · [Play Console release process](https://support.google.com/googleplay/android-developer/answer/9859348)

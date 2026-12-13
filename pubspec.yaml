@@ -1,7 +1,7 @@
 name: wallrace
 description: A tactical race with walls, local and Wi-Fi matches, and Center Rush.
 publish_to: none
-version: 1.1.0+2
+version: 1.2.0+3
 
 environment:
   sdk: ^3.5.0

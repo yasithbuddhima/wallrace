@@ -24,11 +24,15 @@ Make your opponent take the long way around while keeping a route open for both 
 
 **Center Rush** — Four players share one device and race from the edges toward the center tile. Each player gets five walls.
 
-**Match analysis** — Review move-by-move grades and see which moves the engine would have played.
+**Puzzles and Blitz** — Solve four tactical positions within a move limit, or give each player 30 seconds per turn in a Blitz duel.
 
-## Release notes for 1.1.0
+**Rematches and bot takeover** — Swap starting seats after a Wi-Fi duel. If your opponent leaves mid-game, a bot can take their seat and continue from the current board.
 
-Play two-player Wallrace over the same Wi-Fi network or a phone hotspot. Host a match, share an invite code, and join from a second device. Choose Play a bot from the multiplayer lobby to start an offline match.
+**Match analysis and replays** — Save completed matches on your device and step through them to review move grades and the engine’s suggestions.
+
+## Release notes for 1.2.0
+
+Wi-Fi rematches swap the starting player, and a bot can replace a disconnected opponent. Try four puzzles and 30-second Blitz duels, save and review replays on your device, and play with keyboard controls.
 
 ## Play Console fields
 

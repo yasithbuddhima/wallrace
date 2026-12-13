@@ -1,6 +1,6 @@
 # Wallrace Data safety and App content worksheet
 
-Scope is the Android app v1.1.0 (version code 2) and package dev.wallrace.game. Compare these draft answers with the final signed bundle and the exact prompts in Play Console before submitting.
+Scope is the Android app v1.2.0 (version code 3) and package dev.wallrace.game. Compare these draft answers with the final signed bundle and the exact prompts in Play Console before submitting.
 
 ## Data flow
 
@@ -26,7 +26,7 @@ The Android app uses [WebSocket transport](../../lib/lan_host_native.dart), [in-
 | Is it shared? | **No under the user-initiated transfer exception.** The two players explicitly host or join and reasonably expect their moves to reach the opponent. The privacy policy still describes the transfer. |
 | Is all collected data encrypted in transit? | **No.** Local games use plain WebSockets. |
 | Can users create accounts? | Select the option for an app without account creation. The account-deletion link applies to apps with account creation. |
-| Is there a data deletion request mechanism? | **No dedicated workflow in the current app.** Starting a new match clears the app’s prior history. Confirm the Console response against the support process you actually implement, and claim a fixed automatic deletion window only if it is enforced. |
+| Is there a data deletion request mechanism? | **No dedicated workflow in the current app.** Starting a new match clears unsaved history. The Replays screen can delete saved copies. Confirm the Console response against the support process you actually implement, and claim a fixed automatic deletion window only if it is enforced. |
 
 Record the local IP behavior when reviewing the form. Google classifies IP information by how it is used. Wallrace uses the address to reach a device for the current session, without deriving location or building an identifier profile. The random room code identifies one match. Confirm the IP classification against the final Console form and the final app’s actual behavior.
 
