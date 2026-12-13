@@ -1,0 +1,19 @@
+name: wallrace
+description: A tactical race with walls, local and Wi-Fi matches, and Center Rush.
+publish_to: none
+version: 1.1.0+2
+
+environment:
+  sdk: ^3.5.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  web_socket_channel: ^3.0.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
