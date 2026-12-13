@@ -20,7 +20,7 @@ class Peer {
     return inbox.current as List<dynamic>;
   }
 
-  void move(List<int> action) => socket.add(jsonEncode(action));
+  void move(List<Object> action) => socket.add(jsonEncode(action));
 }
 
 void main() {
@@ -101,5 +101,41 @@ void main() {
 
     await guest.socket.close();
     expect(await host.next(), ['left', 'Your opponent disconnected.']);
+  });
+
+  test('finished players can agree to replay with swapped seats', () async {
+    final first = await connect('public');
+    await first.next();
+    final second = await connect('public');
+    await first.next();
+    await second.next();
+
+    first.move(['rematch']);
+    expect((await first.next()).first, 'error');
+    for (var row = 1; row <= 8; row++) {
+      first.move([0, row, 4]);
+      expect((await first.next()).first, 'action');
+      expect((await second.next()).first, 'action');
+      if (row < 8) {
+        second.move([0, 8, row.isOdd ? 3 : 2]);
+        expect((await first.next()).first, 'action');
+        expect((await second.next()).first, 'action');
+      }
+    }
+    first.move(['rematch']);
+    expect(await first.next(), ['rematch-vote', 0]);
+    expect(await second.next(), ['rematch-vote', 0]);
+    second.move(['rematch']);
+    expect(await first.next(), ['rematch', 1]);
+    expect(await second.next(), ['rematch', 0]);
+    second.move([0, 1, 4]);
+    expect(await first.next(), [
+      'action',
+      [0, 1, 4]
+    ]);
+    expect(await second.next(), [
+      'action',
+      [0, 1, 4]
+    ]);
   });
 }

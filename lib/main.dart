@@ -71,6 +71,8 @@ class _MatchPageState extends State<MatchPage> {
   bool thinking = false;
   bool analyzing = false;
   bool awaitingPeer = false;
+  bool rematchRequested = false;
+  bool opponentRematch = false;
   int? seat;
   List<LanInvite> roomInvites = const [];
   String? networkStatus;
@@ -102,18 +104,33 @@ class _MatchPageState extends State<MatchPage> {
     closeConnection();
     setState(() {
       mode = next;
-      game = Game(centerRush: next == Mode.centerRush);
-      history.clear();
-      tool = ActionKind.move;
-      preview = null;
-      message = null;
-      thinking = false;
-      analyzing = false;
-      awaitingPeer = false;
-      seat = null;
+      resetRound();
       networkStatus = null;
       roomInvites = const [];
     });
+  }
+
+  void resetRound({int? player}) {
+    game = Game(centerRush: mode == Mode.centerRush);
+    history.clear();
+    tool = ActionKind.move;
+    preview = null;
+    message = null;
+    thinking = false;
+    analyzing = false;
+    awaitingPeer = false;
+    rematchRequested = false;
+    opponentRematch = false;
+    seat = player;
+  }
+
+  void requestRematch() {
+    if (channel == null ||
+        seat == null ||
+        rematchRequested ||
+        game.winner == null) return;
+    setState(() => rematchRequested = true);
+    channel?.sink.add(jsonEncode(['rematch']));
   }
 
   void accept(GameAction action) {
@@ -252,6 +269,14 @@ class _MatchPageState extends State<MatchPage> {
                   networkStatus = null;
                   message = null;
                 });
+              case 'rematch-vote':
+                if (packet[1] != seat) setState(() => opponentRematch = true);
+              case 'rematch':
+                final player = packet[1] as int;
+                if (seat == null || player != 1 - seat!) {
+                  throw const FormatException('Invalid rematch seat');
+                }
+                setState(() => resetRound(player: player));
               case 'action':
                 accept(decodeAction(packet[1]));
               case 'error':
@@ -261,6 +286,7 @@ class _MatchPageState extends State<MatchPage> {
                 } else {
                   setState(() {
                     awaitingPeer = false;
+                    rematchRequested = false;
                     message = reason;
                   });
                 }
@@ -294,6 +320,8 @@ class _MatchPageState extends State<MatchPage> {
       seat = null;
       roomInvites = const [];
       awaitingPeer = false;
+      rematchRequested = false;
+      opponentRematch = false;
       networkStatus = null;
       if (game.winner == null) message = reason;
     });
@@ -309,23 +337,25 @@ class _MatchPageState extends State<MatchPage> {
   Future<void> showAnalysis() async {
     setState(() => analyzing = true);
     final current = generation;
+    final round = game;
     try {
       final grades = await compute(_analyze, (
         game.centerRush,
         List<GameAction>.of(history),
       ));
-      if (!mounted || current != generation) return;
+      if (!mounted || current != generation || !identical(game, round)) return;
       await showDialog<void>(
         context: context,
         builder: (context) =>
             AnalysisDialog(grades: grades, players: game.positions.length),
       );
     } catch (_) {
-      if (mounted && current == generation) {
+      if (mounted && current == generation && identical(game, round)) {
         setState(() => message = 'Analysis could not finish. Try again.');
       }
     } finally {
-      if (mounted && current == generation) setState(() => analyzing = false);
+      if (mounted && current == generation && identical(game, round))
+        setState(() => analyzing = false);
     }
   }
 
@@ -347,6 +377,8 @@ class _MatchPageState extends State<MatchPage> {
 
   String get instruction {
     if (message != null) return message!;
+    if (rematchRequested) return 'Waiting for your opponent to accept.';
+    if (opponentRematch) return 'Your opponent wants a rematch.';
     if (game.winner != null) return 'Open analysis to review your decisions.';
     if (roomInvites.isNotEmpty)
       return 'Have your friend enter the invite code on the same network.';
@@ -647,6 +679,14 @@ class _MatchPageState extends State<MatchPage> {
                     child: Text(
                         mode == Mode.multiplayer ? 'Leave match' : 'New match'),
                   ),
+                  if (game.winner != null &&
+                      mode == Mode.multiplayer &&
+                      seat != null)
+                    FilledButton(
+                      onPressed: rematchRequested ? null : requestRematch,
+                      child:
+                          Text(opponentRematch ? 'Accept rematch' : 'Rematch'),
+                    ),
                   if (game.winner != null)
                     FilledButton.tonal(
                       onPressed: analyzing ? null : showAnalysis,

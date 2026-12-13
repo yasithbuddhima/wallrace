@@ -6,7 +6,12 @@ import 'game.dart';
 import 'lan_invite.dart';
 
 void send(WebSocket socket, List<Object> message) {
-  if (socket.readyState == WebSocket.open) socket.add(jsonEncode(message));
+  if (socket.readyState != WebSocket.open) return;
+  try {
+    socket.add(jsonEncode(message));
+  } on StateError {
+    // The sink can close before the WebSocket updates its readyState.
+  }
 }
 
 class Matchmaking {
@@ -70,15 +75,15 @@ class Room {
 
   final String code;
   final void Function() onWaitingDisconnect;
-  final Game game = Game();
+  Game game = Game();
+  final _rematchVotes = <int>{};
   final List<WebSocket> peers = [];
   bool ended = false;
 
   void add(WebSocket socket) {
-    final seat = peers.length;
     peers.add(socket);
     socket.listen(
-      (Object? data) => receive(socket, seat, data),
+      (Object? data) => receive(socket, data),
       onDone: disconnect,
       onError: (Object _) => disconnect(),
       cancelOnError: true,
@@ -92,8 +97,8 @@ class Room {
     }
   }
 
-  void receive(WebSocket socket, int seat, Object? data) {
-    if (ended || peers.length != 2 || game.turn != seat) {
+  void receive(WebSocket socket, Object? data) {
+    if (ended || peers.length != 2) {
       send(socket, ['error', 'Wait for your turn.']);
       return;
     }
@@ -102,7 +107,17 @@ class Room {
       return;
     }
     try {
-      final action = decodeAction(jsonDecode(data));
+      final packet = jsonDecode(data);
+      final seat = peers.indexOf(socket);
+      if (packet case ['rematch']) {
+        requestRematch(socket, seat);
+        return;
+      }
+      if (game.turn != seat) {
+        send(socket, ['error', 'Wait for your turn.']);
+        return;
+      }
+      final action = decodeAction(packet);
       final error = game.play(action);
       if (error != null) {
         send(socket, ['error', error]);
@@ -116,6 +131,26 @@ class Room {
     }
   }
 
+  void requestRematch(WebSocket socket, int seat) {
+    if (game.winner == null) {
+      send(socket, ['error', 'Finish this match before requesting a rematch.']);
+      return;
+    }
+    if (!_rematchVotes.add(seat)) return;
+    if (_rematchVotes.length == peers.length) {
+      _rematchVotes.clear();
+      peers.setAll(0, peers.reversed.toList());
+      game = Game();
+      for (final (player, peer) in peers.indexed) {
+        send(peer, ['rematch', player]);
+      }
+    } else {
+      for (final peer in peers) {
+        send(peer, ['rematch-vote', seat]);
+      }
+    }
+  }
+
   void disconnect() {
     if (ended) return;
     ended = true;
@@ -124,7 +159,7 @@ class Room {
       if (peers.length == 2 && game.winner == null) {
         send(peer, ['left', 'Your opponent disconnected.']);
       }
-      peer.close();
+      peer.close().ignore();
     }
   }
 }
