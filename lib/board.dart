@@ -12,6 +12,7 @@ class Board extends StatelessWidget {
     required this.tool,
     required this.preview,
     required this.enabled,
+    this.keyboardCursor,
     required this.move,
     required this.selectAnchor,
   });
@@ -20,6 +21,7 @@ class Board extends StatelessWidget {
   final ActionKind tool;
   final GameAction? preview;
   final bool enabled;
+  final int? keyboardCursor;
   final ValueChanged<int> move;
   final void Function(int, int) selectAnchor;
 
@@ -71,6 +73,7 @@ class Board extends StatelessWidget {
     final col = cell % size;
     final tileName = String.fromCharCode(65 + col) + (row + 1).toString();
     final player = game.positions.indexOf(cell);
+    final focused = tool == ActionKind.move && keyboardCursor == cell;
     final isCenter = game.centerRush && cell == center;
     final tint = isCenter
         ? accent.withAlpha(47)
@@ -87,11 +90,18 @@ class Board extends StatelessWidget {
       width: unit - gap,
       height: unit - gap,
       child: Semantics(
+        container: true,
         label: player >= 0 ? names[player] + ' on ' + tileName : tileName,
         button: reachable,
+        selected: focused ? true : null,
         child: Material(
           color: reachable ? const Color(0xFF39504A) : tint,
-          borderRadius: BorderRadius.circular(unit * .13),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(unit * .13),
+            side: focused
+                ? const BorderSide(color: accent, width: 2)
+                : BorderSide.none,
+          ),
           child: InkWell(
             borderRadius: BorderRadius.circular(unit * .13),
             onTap: reachable ? () => move(cell) : null,
@@ -170,7 +180,9 @@ class Board extends StatelessWidget {
               borderRadius: BorderRadius.circular(unit),
               onTap: () => selectAnchor(row, col),
               child: Center(
-                child: Icon(Icons.add, color: muted, size: unit * .30),
+                child: keyboardCursor == row * size + col
+                    ? Icon(Icons.adjust, color: accent, size: unit * .49)
+                    : Icon(Icons.add, color: muted, size: unit * .30),
               ),
             ),
           ),

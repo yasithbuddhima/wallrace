@@ -96,6 +96,10 @@ class _MatchPageState extends State<MatchPage> {
   Stopwatch? clockWatch;
   Duration clockLimit = Duration.zero;
   final invite = TextEditingController();
+  final boardFocus = FocusNode(debugLabel: 'Wallrace board');
+  bool boardFocused = false;
+  bool keyboardUsed = false;
+  int? keyboardCursor;
 
   bool get canTakeOver =>
       mode == Mode.multiplayer &&
@@ -130,6 +134,7 @@ class _MatchPageState extends State<MatchPage> {
     stopClock();
     closeConnection();
     invite.dispose();
+    boardFocus.dispose();
     super.dispose();
   }
 
@@ -155,6 +160,7 @@ class _MatchPageState extends State<MatchPage> {
     puzzleMoves = 0;
     showPuzzleHint = false;
     history.clear();
+    keyboardCursor = null;
     savingReplay = false;
     replaySaved = false;
     botSeat = 1;
@@ -187,6 +193,7 @@ class _MatchPageState extends State<MatchPage> {
       message = error;
       if (error == null) {
         history.add(action);
+        keyboardCursor = null;
         if (mode == Mode.puzzle && player == 0) puzzleMoves++;
         tool = ActionKind.move;
         preview = null;
@@ -550,6 +557,82 @@ class _MatchPageState extends State<MatchPage> {
     });
   }
 
+  bool get showKeyboardFocus =>
+      boardFocused &&
+      canPlay &&
+      (keyboardUsed ||
+          FocusManager.instance.highlightMode ==
+              FocusHighlightMode.traditional);
+
+  int get selectedCell {
+    final cell = keyboardCursor ?? game.positions[game.turn];
+    if (tool == ActionKind.move) return cell;
+    return math.min(size - 2, cell ~/ size) * size +
+        math.min(size - 2, cell % size);
+  }
+
+  void chooseTool(ActionKind kind) {
+    setState(() {
+      tool = kind;
+      preview = null;
+      message = null;
+    });
+  }
+
+  KeyEventResult handleBoardKey(FocusNode node, KeyEvent event) {
+    if (!canPlay || (event is! KeyDownEvent && event is! KeyRepeatEvent)) {
+      return KeyEventResult.ignored;
+    }
+    final key = event.logicalKey;
+    final delta = switch (key) {
+      LogicalKeyboardKey.arrowUp => (-1, 0),
+      LogicalKeyboardKey.arrowDown => (1, 0),
+      LogicalKeyboardKey.arrowLeft => (0, -1),
+      LogicalKeyboardKey.arrowRight => (0, 1),
+      _ => null,
+    };
+    if (delta != null) {
+      final max = tool == ActionKind.move ? size - 1 : size - 2;
+      final row = (selectedCell ~/ size + delta.$1).clamp(0, max);
+      final col = (selectedCell % size + delta.$2).clamp(0, max);
+      setState(() {
+        keyboardUsed = true;
+        keyboardCursor = row * size + col;
+        preview = null;
+        message = null;
+      });
+      return KeyEventResult.handled;
+    }
+    final nextTool = switch (key) {
+      LogicalKeyboardKey.keyH => ActionKind.horizontal,
+      LogicalKeyboardKey.keyV => ActionKind.vertical,
+      LogicalKeyboardKey.keyM || LogicalKeyboardKey.escape => ActionKind.move,
+      _ => null,
+    };
+    if (nextTool != null) {
+      keyboardUsed = true;
+      chooseTool(nextTool);
+      return KeyEventResult.handled;
+    }
+    if (key != LogicalKeyboardKey.enter &&
+        key != LogicalKeyboardKey.numpadEnter &&
+        key != LogicalKeyboardKey.space) return KeyEventResult.ignored;
+    if (event is KeyRepeatEvent) return KeyEventResult.handled;
+    setState(() => keyboardUsed = true);
+    final cell = selectedCell;
+    if (tool == ActionKind.move) {
+      unawaited(submit(moveTo(cell)));
+    } else {
+      final action = (kind: tool, row: cell ~/ size, col: cell % size);
+      if (preview == action) {
+        unawaited(submit(action));
+      } else {
+        selectAnchor(action.row, action.col);
+      }
+    }
+    return KeyEventResult.handled;
+  }
+
   String get headline {
     if (puzzleSolved) return 'Puzzle solved';
     if (puzzleFailed) return 'Try this puzzle again';
@@ -685,13 +768,23 @@ class _MatchPageState extends State<MatchPage> {
                             ),
                           );
                         }
-                        final board = Board(
-                          game: game,
-                          tool: tool,
-                          preview: preview,
-                          enabled: canPlay,
-                          move: (cell) => submit(moveTo(cell)),
-                          selectAnchor: selectAnchor,
+                        final board = Focus(
+                          focusNode: boardFocus,
+                          autofocus: true,
+                          onKeyEvent: handleBoardKey,
+                          onFocusChange: (focused) {
+                            if (mounted) setState(() => boardFocused = focused);
+                          },
+                          child: Board(
+                            game: game,
+                            tool: tool,
+                            preview: preview,
+                            enabled: canPlay,
+                            keyboardCursor:
+                                showKeyboardFocus ? selectedCell : null,
+                            move: (cell) => submit(moveTo(cell)),
+                            selectAnchor: selectAnchor,
+                          ),
                         );
                         if (constraints.maxWidth < 760) {
                           return Column(
@@ -924,6 +1017,13 @@ class _MatchPageState extends State<MatchPage> {
                 ],
               ),
             if (mode != Mode.multiplayer || seat != null) ...[
+              if (showKeyboardFocus)
+                const Padding(
+                  padding: EdgeInsets.only(top: 12),
+                  child: Text(
+                      'Arrows select · Enter plays · H/V walls · M move',
+                      style: TextStyle(color: muted)),
+                ),
               const SizedBox(height: 10),
               SegmentedButton<ActionKind>(
                 segments: const [
@@ -937,15 +1037,8 @@ class _MatchPageState extends State<MatchPage> {
                 ],
                 selected: {tool},
                 showSelectedIcon: false,
-                onSelectionChanged: !canPlay
-                    ? null
-                    : (value) {
-                        setState(() {
-                          tool = value.first;
-                          preview = null;
-                          message = null;
-                        });
-                      },
+                onSelectionChanged:
+                    canPlay ? (value) => chooseTool(value.first) : null,
               ),
               if (preview != null) ...[
                 const SizedBox(height: 10),

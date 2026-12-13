@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'dart:ui' show Size;
 
 import 'package:flutter/material.dart' show MaterialApp;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:wallrace/board.dart';
 import 'package:wallrace/main.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
@@ -151,6 +153,34 @@ void main() {
     await tester.pump(const Duration(seconds: 31));
     expect(find.text('Blue wins'), findsOneWidget);
     expect(find.text('Jade ran out of time.'), findsOneWidget);
+  });
+
+  testWidgets('keyboard selection can move an orb and place a wall',
+      (tester) async {
+    final semantics = tester.ensureSemantics();
+    try {
+      await tester.pumpWidget(const Wallrace());
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+      expect(tester.widget<Board>(find.byType(Board)).keyboardCursor, 13);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel('Jade on E2'), findsOneWidget);
+      expect(find.text('Blue to play'), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyH);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(find.text('Place wall'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.text('Jade to play'), findsOneWidget);
+      expect(find.text('9 walls'), findsOneWidget);
+    } finally {
+      semantics.dispose();
+    }
   });
 }
 
