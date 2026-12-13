@@ -208,3 +208,13 @@ class Game {
       ..winner = winner;
   }
 }
+
+String actionLabel(GameAction action) {
+  final cell =
+      String.fromCharCode(65 + action.col) + (action.row + 1).toString();
+  return switch (action.kind) {
+    ActionKind.move => 'Move to ' + cell,
+    ActionKind.horizontal => 'Horizontal wall at ' + cell,
+    ActionKind.vertical => 'Vertical wall at ' + cell,
+  };
+}

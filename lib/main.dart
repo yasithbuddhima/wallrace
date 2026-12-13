@@ -7,20 +7,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import 'board.dart';
 import 'engine.dart';
 import 'game.dart';
+import 'game_theme.dart';
 import 'lan_host.dart';
 import 'lan_invite.dart';
 import 'puzzles.dart';
+import 'replay_pages.dart';
+import 'replays.dart';
 
-const background = Color(0xFF101617);
-const panel = Color(0xFF192223);
-const muted = Color(0xFFADBCB7);
-const accent = Color(0xFFE4F49A);
-const jade = Color(0xFF91E8C2);
-const blue = Color(0xFF9FB9FF);
-const colors = [jade, blue, Color(0xFFFFBB8F), Color(0xFFF3A4D0)];
-const names = ['Jade', 'Blue', 'Amber', 'Rose'];
 void main() => runApp(const Wallrace());
 
 class Wallrace extends StatelessWidget {
@@ -67,6 +63,9 @@ class _MatchPageState extends State<MatchPage> {
   Mode mode = Mode.duel;
   Game game = Game();
   final history = <GameAction>[];
+  late final replayStore = ReplayStore();
+  bool savingReplay = false;
+  bool replaySaved = false;
   ActionKind tool = ActionKind.move;
   GameAction? preview;
   String? message;
@@ -156,6 +155,8 @@ class _MatchPageState extends State<MatchPage> {
     puzzleMoves = 0;
     showPuzzleHint = false;
     history.clear();
+    savingReplay = false;
+    replaySaved = false;
     botSeat = 1;
     disconnectedPlayer = null;
     tool = ActionKind.move;
@@ -483,6 +484,39 @@ class _MatchPageState extends State<MatchPage> {
     setState(() => message = 'Invite code copied.');
   }
 
+  Future<void> saveReplay() async {
+    if (game.winner == null ||
+        savingReplay ||
+        replaySaved ||
+        mode == Mode.puzzle) return;
+    final round = game;
+    final replay = MatchReplay(
+      label: timedMatch ? 'Blitz duel' : mode.label,
+      centerRush: round.centerRush,
+      actions: history,
+      timedOutPlayer: timedOutPlayer,
+    );
+    setState(() => savingReplay = true);
+    try {
+      await replayStore.save(replay);
+      if (mounted && identical(game, round)) setState(() => replaySaved = true);
+    } catch (_) {
+      if (mounted && identical(game, round)) {
+        setState(() => message = 'Could not save this replay. Try again.');
+      }
+    } finally {
+      if (mounted && identical(game, round))
+        setState(() => savingReplay = false);
+    }
+  }
+
+  void openReplays() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+          builder: (_) => ReplayLibrary(store: replayStore)),
+    );
+  }
+
   Future<void> showAnalysis() async {
     setState(() => analyzing = true);
     final current = generation;
@@ -613,6 +647,11 @@ class _MatchPageState extends State<MatchPage> {
                           ),
                           icon: const Icon(Icons.help_outline, size: 18),
                           label: const Text('Rules'),
+                        ),
+                        IconButton(
+                          tooltip: 'Replays',
+                          icon: const Icon(Icons.history),
+                          onPressed: openReplays,
                         ),
                       ],
                     ),
@@ -947,11 +986,21 @@ class _MatchPageState extends State<MatchPage> {
                       onPressed: () => selectPuzzle(puzzleIndex + 1),
                       child: const Text('Next puzzle'),
                     ),
-                  if (game.winner != null && mode != Mode.puzzle)
+                  if (game.winner != null && mode != Mode.puzzle) ...[
+                    OutlinedButton(
+                      onPressed:
+                          savingReplay || replaySaved ? null : saveReplay,
+                      child: Text(replaySaved
+                          ? 'Replay saved'
+                          : savingReplay
+                              ? 'Saving…'
+                              : 'Save replay'),
+                    ),
                     FilledButton.tonal(
                       onPressed: analyzing ? null : showAnalysis,
                       child: Text(analyzing ? 'Analyzing…' : 'Analyze match'),
                     ),
+                  ],
                 ],
               ),
             ],
@@ -966,179 +1015,6 @@ GameAction _botTurn((Game, int) request) =>
 List<MoveGrade> _analyze((bool, List<GameAction>) request) =>
     analyzeMatch(request.$1, request.$2);
 
-class Board extends StatelessWidget {
-  const Board({
-    super.key,
-    required this.game,
-    required this.tool,
-    required this.preview,
-    required this.enabled,
-    required this.move,
-    required this.selectAnchor,
-  });
-
-  final Game game;
-  final ActionKind tool;
-  final GameAction? preview;
-  final bool enabled;
-  final ValueChanged<int> move;
-  final void Function(int, int) selectAnchor;
-
-  @override
-  Widget build(BuildContext context) {
-    final moves = enabled && tool == ActionKind.move
-        ? game.destinations(game.turn)
-        : <int>{};
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0A0F10),
-        border: Border.all(color: const Color(0xFF344241)),
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: AspectRatio(
-        aspectRatio: 1,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final unit = constraints.maxWidth / size;
-            final gap = math.max(2.0, unit * .06);
-            return Stack(
-              children: [
-                for (var cell = 0; cell < size * size; cell++)
-                  tile(cell, unit, gap, moves.contains(cell)),
-                for (final wall in game.walls) wallLine(wall, unit, accent),
-                if (preview case final wall?)
-                  wallLine(
-                    wall,
-                    unit,
-                    game.errorFor(wall) == null
-                        ? jade
-                        : Colors.deepOrangeAccent,
-                  ),
-                if (enabled && tool != ActionKind.move)
-                  for (var row = 0; row < size - 1; row++)
-                    for (var col = 0; col < size - 1; col++)
-                      anchor(row, col, unit),
-              ],
-            );
-          },
-        ),
-      ),
-    );
-  }
-
-  Widget tile(int cell, double unit, double gap, bool reachable) {
-    final row = cell ~/ size;
-    final col = cell % size;
-    final tileName = String.fromCharCode(65 + col) + (row + 1).toString();
-    final player = game.positions.indexOf(cell);
-    final isCenter = game.centerRush && cell == center;
-    final tint = isCenter
-        ? accent.withAlpha(47)
-        : game.centerRush
-            ? const Color(0xFF23312F)
-            : row == 0
-                ? blue.withAlpha(54)
-                : row == size - 1
-                    ? jade.withAlpha(53)
-                    : const Color(0xFF23312F);
-    return Positioned(
-      left: col * unit + gap / 2,
-      top: row * unit + gap / 2,
-      width: unit - gap,
-      height: unit - gap,
-      child: Semantics(
-        label: player >= 0 ? names[player] + ' on ' + tileName : tileName,
-        button: reachable,
-        child: Material(
-          color: reachable ? const Color(0xFF39504A) : tint,
-          borderRadius: BorderRadius.circular(unit * .13),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(unit * .13),
-            onTap: reachable ? () => move(cell) : null,
-            child: Center(
-              child: player >= 0
-                  ? Container(
-                      width: unit * .64,
-                      height: unit * .64,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: RadialGradient(
-                          center: const Alignment(-.4, -.5),
-                          colors: [
-                            Colors.white,
-                            colors[player],
-                            colors[player].withAlpha(150),
-                          ],
-                          stops: const [0, .55, 1],
-                        ),
-                        border: Border.all(color: colors[player]),
-                        boxShadow: [
-                          BoxShadow(
-                            color: colors[player].withAlpha(85),
-                            blurRadius: unit * .23,
-                          ),
-                        ],
-                      ),
-                    )
-                  : reachable
-                      ? Icon(Icons.circle, size: unit * .23, color: jade)
-                      : isCenter
-                          ? Icon(Icons.adjust, size: unit * .45, color: accent)
-                          : null,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget wallLine(GameAction wall, double unit, Color color) {
-    final h = wall.kind == ActionKind.horizontal;
-    final thickness = math.max(4.0, unit * .12);
-    final length = 2 * unit - 4;
-    return Positioned(
-      left: h ? wall.col * unit + 2 : (wall.col + 1) * unit - thickness / 2,
-      top: h ? (wall.row + 1) * unit - thickness / 2 : wall.row * unit + 2,
-      width: h ? length : thickness,
-      height: h ? thickness : length,
-      child: IgnorePointer(
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: color,
-            borderRadius: BorderRadius.circular(thickness),
-            boxShadow: [BoxShadow(color: color.withAlpha(65), blurRadius: 5)],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget anchor(int row, int col, double unit) => Positioned(
-        left: (col + .5) * unit,
-        top: (row + .5) * unit,
-        width: unit,
-        height: unit,
-        child: Semantics(
-          label: 'Wall at row ' +
-              (row + 1).toString() +
-              ', column ' +
-              (col + 1).toString(),
-          button: true,
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(unit),
-              onTap: () => selectAnchor(row, col),
-              child: Center(
-                child: Icon(Icons.add, color: muted, size: unit * .30),
-              ),
-            ),
-          ),
-        ),
-      );
-}
-
 class AnalysisDialog extends StatelessWidget {
   const AnalysisDialog({
     super.key,
@@ -1147,16 +1023,6 @@ class AnalysisDialog extends StatelessWidget {
   });
   final List<MoveGrade> grades;
   final int players;
-
-  String describe(GameAction action) {
-    final cell =
-        String.fromCharCode(65 + action.col) + (action.row + 1).toString();
-    return switch (action.kind) {
-      ActionKind.move => 'Move to ' + cell,
-      ActionKind.horizontal => 'Horizontal wall at ' + cell,
-      ActionKind.vertical => 'Vertical wall at ' + cell,
-    };
-  }
 
   @override
   Widget build(BuildContext context) => AlertDialog(
@@ -1184,11 +1050,11 @@ class AnalysisDialog extends StatelessWidget {
                           '. ' +
                           names[grade.player] +
                           ' · ' +
-                          describe(grade.played),
+                          actionLabel(grade.played),
                     ),
                     subtitle: grade.accuracy == 100
                         ? null
-                        : Text('Engine: ' + describe(grade.suggested)),
+                        : Text('Engine: ' + actionLabel(grade.suggested)),
                     trailing: Text(grade.accuracy.toStringAsFixed(0) + '%'),
                   ),
               ],

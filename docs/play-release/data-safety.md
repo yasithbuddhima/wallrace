@@ -9,6 +9,7 @@ Scope is the Android app v1.1.0 (version code 2) and package dev.wallrace.game. 
 | Offline game state, actions, bot choice, and analysis | Processes these on the device. The current match and move history are in memory. |
 | Actions in a Wi-Fi match | Sends moves and wall placements to the invited opponent over a direct LAN connection. Each device keeps the match state and action history in memory, including for post-match analysis. |
 | Local IP addresses, port, and room code | Uses the network addresses for routing. The invite includes the host’s local IP, port, and single-session room code. The host uses the code to admit the guest. Players can choose to copy the invite to the device clipboard. |
+| Saved replays | Stores moves, match type, outcome, and save time on the device when the player saves a replay. The Replays screen can delete it. The app does not send the saved replay off-device. |
 | Support email | Outside the app. The publisher receives whatever the player chooses to send by email. The retention period and contact go in the privacy policy. |
 
 The Android app uses [WebSocket transport](../../lib/lan_host_native.dart), [in-memory match history](../../lib/main.dart), and [structured move messages](../../lib/lobby.dart). Its [manifest](../../android/app/src/main/AndroidManifest.xml) requests network access. The build has no account, ads, billing, analytics, or app-level crash-reporting integration.
