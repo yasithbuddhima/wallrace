@@ -30,7 +30,7 @@ void main() {
   setUp(() async {
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     peers = [];
-    final lobby = Matchmaking();
+    final lobby = Matchmaking(blitzLimit: const Duration(milliseconds: 900));
     server.listen((request) async {
       final socket = await WebSocketTransformer.upgrade(request);
       lobby.connect(socket, request.uri.queryParameters);
@@ -45,13 +45,14 @@ void main() {
     await server.close(force: true);
   });
 
-  Future<Peer> connect(String mode, [String code = '']) async {
+  Future<Peer> connect(String mode,
+      [String code = '', bool blitz = false]) async {
     final url = Uri(
       scheme: 'ws',
       host: '127.0.0.1',
       port: server.port,
       path: '/ws',
-      queryParameters: {'mode': mode, 'code': code},
+      queryParameters: {'mode': mode, 'code': code, if (blitz) 'blitz': '1'},
     );
     final peer = Peer(await WebSocket.connect(url.toString()));
     peers.add(peer);
@@ -137,5 +138,24 @@ void main() {
       'action',
       [0, 1, 4]
     ]);
+  });
+
+  test('Blitz refreshes the clock on a legal move and broadcasts timeout',
+      () async {
+    final first = await connect('create', '', true);
+    final code = (await first.next())[1] as String;
+    final second = await connect('join', code);
+    expect((await first.next()).first, 'ready');
+    expect((await second.next()).first, 'ready');
+    expect(await first.next(), ['clock', 900]);
+    expect(await second.next(), ['clock', 900]);
+
+    first.move([0, 1, 4]);
+    expect((await first.next()).first, 'action');
+    expect((await second.next()).first, 'action');
+    expect(await first.next(), ['clock', 900]);
+    expect(await second.next(), ['clock', 900]);
+    expect(await first.next(), ['timeout', 1]);
+    expect(await second.next(), ['timeout', 1]);
   });
 }

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 const size = 9;
 const center = 40;
+const blitzTurnLimit = Duration(seconds: 30);
 const directions = [(-1, 0), (1, 0), (0, -1), (0, 1)];
 
 enum ActionKind { move, horizontal, vertical }
@@ -190,6 +191,12 @@ class Game {
       turn = (turn + 1) % positions.length;
       if (!centerRush || legalActions().isNotEmpty) break;
     }
+  }
+
+  bool forfeitTurn(int player) {
+    if (centerRush || winner != null || turn != player) return false;
+    winner = 1 - player;
+    return true;
   }
 
   Game copy() {

@@ -139,6 +139,19 @@ void main() {
       await channel.packets.close();
     }
   });
+
+  testWidgets('a local Blitz duel ends when the active clock expires',
+      (tester) async {
+    await tester.pumpWidget(const Wallrace());
+    final toggle = find.text('Blitz duel');
+    await tester.ensureVisible(toggle);
+    await tester.tap(toggle);
+    await tester.pump();
+    expect(find.text('Jade · 0:30'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 31));
+    expect(find.text('Blue wins'), findsOneWidget);
+    expect(find.text('Jade ran out of time.'), findsOneWidget);
+  });
 }
 
 class TestLanChannel extends Fake implements WebSocketChannel {

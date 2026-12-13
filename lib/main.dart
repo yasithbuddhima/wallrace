@@ -88,6 +88,14 @@ class _MatchPageState extends State<MatchPage> {
   WebSocketChannel? channel;
   LanHost? lanHost;
   Timer? connectDeadline;
+  bool localBlitz = false;
+  bool hostBlitz = false;
+  bool timedMatch = false;
+  int? timedOutPlayer;
+  Timer? clockTicker;
+  Timer? clockEnd;
+  Stopwatch? clockWatch;
+  Duration clockLimit = Duration.zero;
   final invite = TextEditingController();
 
   bool get canTakeOver =>
@@ -120,6 +128,7 @@ class _MatchPageState extends State<MatchPage> {
   @override
   void dispose() {
     generation++;
+    stopClock();
     closeConnection();
     invite.dispose();
     super.dispose();
@@ -134,12 +143,16 @@ class _MatchPageState extends State<MatchPage> {
       networkStatus = null;
       roomInvites = const [];
     });
+    if (timedMatch) startClock(blitzTurnLimit, local: true);
   }
 
   void resetRound({int? player}) {
     game = mode == Mode.puzzle
         ? puzzle.newGame()
         : Game(centerRush: mode == Mode.centerRush);
+    stopClock();
+    timedMatch = localBlitz && (mode == Mode.duel || mode == Mode.bot);
+    timedOutPlayer = null;
     puzzleMoves = 0;
     showPuzzleHint = false;
     history.clear();
@@ -176,12 +189,20 @@ class _MatchPageState extends State<MatchPage> {
         if (mode == Mode.puzzle && player == 0) puzzleMoves++;
         tool = ActionKind.move;
         preview = null;
+        stopClock();
+        if (timedMatch && mode != Mode.multiplayer && game.winner == null) {
+          startClock(blitzTurnLimit, local: true);
+        }
       }
     });
   }
 
   Future<void> submit(GameAction action) async {
     if (!canPlay) return;
+    if (clockEnd != null && clockSeconds == 0) {
+      timeoutTurn(game.turn);
+      return;
+    }
     final error = game.errorFor(action);
     if (error != null) {
       setState(() => message = error);
@@ -208,15 +229,71 @@ class _MatchPageState extends State<MatchPage> {
     setState(() => thinking = true);
     try {
       final reply = await compute(_botTurn, (snapshot, opponent));
-      if (!mounted || current != generation) return;
+      if (!mounted || current != generation || game.winner != null) return;
       accept(reply);
     } catch (_) {
-      if (!mounted || current != generation) return;
+      if (!mounted || current != generation || game.winner != null) return;
       // Keep the match playable if background computation fails.
       accept(game.legalActions().first);
     } finally {
       if (mounted && current == generation) setState(() => thinking = false);
     }
+  }
+
+  int get clockSeconds {
+    final elapsed = clockWatch?.elapsedMilliseconds ?? 0;
+    return (math.max(0, clockLimit.inMilliseconds - elapsed) + 999) ~/ 1000;
+  }
+
+  void startClock(Duration limit, {required bool local}) {
+    stopClock();
+    clockLimit = limit;
+    clockWatch = Stopwatch()..start();
+    var lastSeconds = clockSeconds;
+    clockTicker = Timer.periodic(const Duration(milliseconds: 150), (_) {
+      final seconds = clockSeconds;
+      if (lastSeconds != seconds && mounted) {
+        lastSeconds = seconds;
+        setState(() {});
+      }
+    });
+    if (local) {
+      final player = game.turn;
+      clockEnd = Timer(limit, () => timeoutTurn(player));
+    }
+  }
+
+  void stopClock() {
+    clockTicker?.cancel();
+    clockTicker = null;
+    clockEnd?.cancel();
+    clockEnd = null;
+    clockWatch?.stop();
+    clockWatch = null;
+  }
+
+  void timeoutTurn(int player) {
+    if (!mounted || !game.forfeitTurn(player)) return;
+    setState(() {
+      stopClock();
+      timedOutPlayer = player;
+      thinking = false;
+      awaitingPeer = false;
+      preview = null;
+      message = names[player] + ' ran out of time.';
+    });
+  }
+
+  void setLocalBlitz(bool enabled) {
+    setState(() {
+      localBlitz = enabled;
+      timedMatch = enabled;
+      if (enabled) {
+        startClock(blitzTurnLimit, local: true);
+      } else {
+        stopClock();
+      }
+    });
   }
 
   void closeConnection() {
@@ -247,7 +324,7 @@ class _MatchPageState extends State<MatchPage> {
           host: '127.0.0.1',
           port: host.port,
           path: '/ws',
-          queryParameters: {'mode': 'create'},
+          queryParameters: {'mode': 'create', if (hostBlitz) 'blitz': '1'},
         ),
         current,
       );
@@ -318,6 +395,19 @@ class _MatchPageState extends State<MatchPage> {
                   throw const FormatException('Invalid rematch seat');
                 }
                 setState(() => resetRound(player: player));
+              case 'clock':
+                final milliseconds = packet[1] as int;
+                if (milliseconds <= 0 ||
+                    milliseconds > blitzTurnLimit.inMilliseconds) {
+                  throw const FormatException('Invalid blitz clock');
+                }
+                setState(() {
+                  timedMatch = true;
+                  startClock(Duration(milliseconds: milliseconds),
+                      local: false);
+                });
+              case 'timeout':
+                timeoutTurn(packet[1] as int);
               case 'action':
                 accept(decodeAction(packet[1]));
               case 'error':
@@ -359,6 +449,7 @@ class _MatchPageState extends State<MatchPage> {
     closeConnection();
     setState(() {
       if (game.winner == null) disconnectedPlayer ??= seat;
+      stopClock();
       seat = null;
       preview = null;
       tool = ActionKind.move;
@@ -381,6 +472,7 @@ class _MatchPageState extends State<MatchPage> {
       disconnectedPlayer = null;
       message = null;
     });
+    if (timedMatch) startClock(blitzTurnLimit, local: true);
     unawaited(playBotTurn());
   }
 
@@ -595,16 +687,38 @@ class _MatchPageState extends State<MatchPage> {
     return names[player] + (seat == player ? ' · You' : '');
   }
 
+  Widget blitzToggle({
+    required String label,
+    required bool enabled,
+    required ValueChanged<bool> onChanged,
+  }) =>
+      Material(
+        type: MaterialType.transparency,
+        child: SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(label),
+          subtitle: const Text('30 seconds per turn'),
+          value: enabled,
+          onChanged: onChanged,
+        ),
+      );
+
   Widget multiplayerControls() => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (networkStatus == null) ...[
-            if (supportsLanHosting)
+            if (supportsLanHosting) ...[
+              blitzToggle(
+                label: 'Host a Blitz duel',
+                enabled: hostBlitz,
+                onChanged: (value) => setState(() => hostBlitz = value),
+              ),
               FilledButton.icon(
                 onPressed: hostGame,
                 icon: const Icon(Icons.wifi, size: 18),
                 label: const Text('Host game'),
               ),
+            ],
             Row(
               children: [
                 Expanded(
@@ -721,6 +835,22 @@ class _MatchPageState extends State<MatchPage> {
                   ),
                 ),
             const Divider(),
+            if (clockWatch != null)
+              Text(
+                names[game.turn] +
+                    ' · 0:' +
+                    clockSeconds.toString().padLeft(2, '0'),
+                style: TextStyle(
+                    color: clockSeconds <= 5 ? Colors.orangeAccent : accent),
+              ),
+            if ((mode == Mode.duel || (mode == Mode.bot && seat == null)) &&
+                history.isEmpty &&
+                game.winner == null)
+              blitzToggle(
+                label: 'Blitz duel',
+                enabled: localBlitz,
+                onChanged: setLocalBlitz,
+              ),
             if (mode == Mode.puzzle) puzzleControls(),
             if (mode == Mode.bot)
               DropdownButtonFormField<int>(

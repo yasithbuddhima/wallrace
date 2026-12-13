@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -15,6 +16,9 @@ void send(WebSocket socket, List<Object> message) {
 }
 
 class Matchmaking {
+  Matchmaking({this.blitzLimit = blitzTurnLimit});
+
+  final Duration blitzLimit;
   final _random = Random.secure();
   final _privateRooms = <String, Room>{};
   Room? _publicRoom;
@@ -35,7 +39,11 @@ class Matchmaking {
     final mode = query['mode'];
     if (mode == 'create') {
       final code = _roomCode();
-      final room = Room(code, () => _privateRooms.remove(code));
+      final room = Room(
+        code,
+        () => _privateRooms.remove(code),
+        turnLimit: query['blitz'] == '1' ? blitzLimit : null,
+      );
       _privateRooms[code] = room;
       room.add(socket);
       return;
@@ -71,10 +79,12 @@ class Matchmaking {
 }
 
 class Room {
-  Room(this.code, this.onWaitingDisconnect);
+  Room(this.code, this.onWaitingDisconnect, {this.turnLimit});
 
   final String code;
   final void Function() onWaitingDisconnect;
+  final Duration? turnLimit;
+  Timer? _turnTimer;
   Game game = Game();
   final _rematchVotes = <int>{};
   final List<WebSocket> peers = [];
@@ -94,6 +104,7 @@ class Room {
       for (var player = 0; player < peers.length; player++) {
         send(peers[player], ['ready', player, code]);
       }
+      beginTurn();
     }
   }
 
@@ -126,6 +137,7 @@ class Room {
       for (final peer in peers) {
         send(peer, ['action', encodeAction(action)]);
       }
+      beginTurn();
     } on FormatException {
       send(socket, ['error', 'Invalid action.']);
     }
@@ -144,6 +156,7 @@ class Room {
       for (final (player, peer) in peers.indexed) {
         send(peer, ['rematch', player]);
       }
+      beginTurn();
     } else {
       for (final peer in peers) {
         send(peer, ['rematch-vote', seat]);
@@ -151,9 +164,26 @@ class Room {
     }
   }
 
+  void beginTurn() {
+    _turnTimer?.cancel();
+    final limit = turnLimit;
+    if (limit == null || ended || game.winner != null) return;
+    for (final peer in peers) {
+      send(peer, ['clock', limit.inMilliseconds]);
+    }
+    final player = game.turn;
+    _turnTimer = Timer(limit, () {
+      if (ended || !game.forfeitTurn(player)) return;
+      for (final peer in peers) {
+        send(peer, ['timeout', player]);
+      }
+    });
+  }
+
   void disconnect() {
     if (ended) return;
     ended = true;
+    _turnTimer?.cancel();
     if (peers.length == 1) onWaitingDisconnect();
     for (final peer in peers) {
       if (peers.length == 2 && game.winner == null) {
