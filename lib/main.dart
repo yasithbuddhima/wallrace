@@ -11,6 +11,7 @@ import 'engine.dart';
 import 'game.dart';
 import 'lan_host.dart';
 import 'lan_invite.dart';
+import 'puzzles.dart';
 
 const background = Color(0xFF101617);
 const panel = Color(0xFF192223);
@@ -44,6 +45,7 @@ class Wallrace extends StatelessWidget {
 enum Mode {
   duel('Local duel', Icons.people_outline),
   bot('Offline bot', Icons.memory),
+  puzzle('Puzzles', Icons.extension_outlined),
   centerRush('Center Rush', Icons.center_focus_strong),
   multiplayer('Multiplayer', Icons.wifi);
 
@@ -67,6 +69,9 @@ class _MatchPageState extends State<MatchPage> {
   GameAction? preview;
   String? message;
   int bot = 0;
+  int puzzleIndex = 0;
+  int puzzleMoves = 0;
+  bool showPuzzleHint = false;
   int generation = 0;
   bool thinking = false;
   bool analyzing = false;
@@ -84,12 +89,21 @@ class _MatchPageState extends State<MatchPage> {
   bool get inLanLobby =>
       mode == Mode.multiplayer && seat == null && game.winner == null;
 
+  bool get versusBot => mode == Mode.bot || mode == Mode.puzzle;
+  Puzzle get puzzle => puzzles[puzzleIndex];
+  bool get puzzleSolved => mode == Mode.puzzle && game.winner == 0;
+  bool get puzzleFailed =>
+      mode == Mode.puzzle &&
+      (game.winner == 1 ||
+          (game.winner == null && puzzleMoves >= puzzle.moves));
+
   bool get canPlay =>
       game.winner == null &&
+      !puzzleFailed &&
       !thinking &&
       !awaitingPeer &&
       (mode != Mode.multiplayer || seat == game.turn) &&
-      (mode != Mode.bot || game.turn == 0);
+      (!versusBot || game.turn == 0);
 
   @override
   void dispose() {
@@ -111,7 +125,11 @@ class _MatchPageState extends State<MatchPage> {
   }
 
   void resetRound({int? player}) {
-    game = Game(centerRush: mode == Mode.centerRush);
+    game = mode == Mode.puzzle
+        ? puzzle.newGame()
+        : Game(centerRush: mode == Mode.centerRush);
+    puzzleMoves = 0;
+    showPuzzleHint = false;
     history.clear();
     tool = ActionKind.move;
     preview = null;
@@ -134,12 +152,14 @@ class _MatchPageState extends State<MatchPage> {
   }
 
   void accept(GameAction action) {
+    final player = game.turn;
     final error = game.play(action);
     setState(() {
       awaitingPeer = false;
       message = error;
       if (error == null) {
         history.add(action);
+        if (mode == Mode.puzzle && player == 0) puzzleMoves++;
         tool = ActionKind.move;
         preview = null;
       }
@@ -159,11 +179,18 @@ class _MatchPageState extends State<MatchPage> {
       return;
     }
     accept(action);
-    if (mode != Mode.bot || game.winner != null) return;
+    await playBotTurn();
+  }
 
+  Future<void> playBotTurn() async {
+    if (!versusBot ||
+        game.turn != 1 ||
+        game.winner != null ||
+        puzzleFailed ||
+        thinking) return;
     final current = generation;
     final snapshot = game.copy();
-    final opponent = bot;
+    final opponent = mode == Mode.puzzle ? puzzleBot : bot;
     setState(() => thinking = true);
     try {
       final reply = await compute(_botTurn, (snapshot, opponent));
@@ -368,6 +395,9 @@ class _MatchPageState extends State<MatchPage> {
   }
 
   String get headline {
+    if (puzzleSolved) return 'Puzzle solved';
+    if (puzzleFailed) return 'Try this puzzle again';
+    if (mode == Mode.puzzle) return puzzle.title;
     if (game.winner case final player?) return names[player] + ' wins';
     if (networkStatus != null && seat == null) return networkStatus!;
     if (mode == Mode.multiplayer && seat == null) return 'Play over Wi-Fi';
@@ -377,6 +407,18 @@ class _MatchPageState extends State<MatchPage> {
 
   String get instruction {
     if (message != null) return message!;
+    if (puzzleSolved)
+      return 'Jade reached the goal in ' +
+          puzzleMoves.toString() +
+          (puzzleMoves == 1 ? ' move.' : ' moves.');
+    if (puzzleFailed)
+      return 'Reset the starting position to try a different move.';
+    if (mode == Mode.puzzle && !thinking && tool == ActionKind.move) {
+      final remaining = puzzle.moves - puzzleMoves;
+      return 'Get Jade to the goal in ' +
+          remaining.toString() +
+          (remaining == 1 ? ' move.' : ' moves.');
+    }
     if (rematchRequested) return 'Waiting for your opponent to accept.';
     if (opponentRematch) return 'Your opponent wants a rematch.';
     if (game.winner != null) return 'Open analysis to review your decisions.';
@@ -518,7 +560,7 @@ class _MatchPageState extends State<MatchPage> {
       );
 
   String playerLabel(int player) {
-    if (mode == Mode.bot && player == 1) return names[player] + ' · Bot';
+    if (versusBot && player == 1) return names[player] + ' · Bot';
     return names[player] + (seat == player ? ' · You' : '');
   }
 
@@ -577,6 +619,38 @@ class _MatchPageState extends State<MatchPage> {
         ],
       );
 
+  void selectPuzzle(int index) {
+    puzzleIndex = index;
+    start(Mode.puzzle);
+  }
+
+  Widget puzzleControls() => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          DropdownButtonFormField<int>(
+            initialValue: puzzleIndex,
+            decoration: const InputDecoration(labelText: 'Puzzle'),
+            isExpanded: true,
+            items: [
+              for (final (index, item) in puzzles.indexed)
+                DropdownMenuItem(value: index, child: Text(item.title)),
+            ],
+            onChanged: (index) {
+              if (index != null && index != puzzleIndex) selectPuzzle(index);
+            },
+          ),
+          if (showPuzzleHint)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(puzzle.hint, style: const TextStyle(color: muted)),
+            )
+          else
+            TextButton(
+                onPressed: () => setState(() => showPuzzleHint = true),
+                child: const Text('Show hint')),
+        ],
+      );
+
   Widget controlPanel() => Container(
         padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(
@@ -616,6 +690,7 @@ class _MatchPageState extends State<MatchPage> {
                   ),
                 ),
             const Divider(),
+            if (mode == Mode.puzzle) puzzleControls(),
             if (mode == Mode.bot)
               DropdownButtonFormField<int>(
                 initialValue: bot,
@@ -676,8 +751,11 @@ class _MatchPageState extends State<MatchPage> {
                 children: [
                   TextButton(
                     onPressed: () => start(mode),
-                    child: Text(
-                        mode == Mode.multiplayer ? 'Leave match' : 'New match'),
+                    child: Text(switch (mode) {
+                      Mode.multiplayer => 'Leave match',
+                      Mode.puzzle => 'Retry puzzle',
+                      _ => game.winner == null ? 'New match' : 'Rematch',
+                    }),
                   ),
                   if (game.winner != null &&
                       mode == Mode.multiplayer &&
@@ -687,7 +765,12 @@ class _MatchPageState extends State<MatchPage> {
                       child:
                           Text(opponentRematch ? 'Accept rematch' : 'Rematch'),
                     ),
-                  if (game.winner != null)
+                  if (puzzleSolved && puzzleIndex + 1 < puzzles.length)
+                    FilledButton(
+                      onPressed: () => selectPuzzle(puzzleIndex + 1),
+                      child: const Text('Next puzzle'),
+                    ),
+                  if (game.winner != null && mode != Mode.puzzle)
                     FilledButton.tonal(
                       onPressed: analyzing ? null : showAnalysis,
                       child: Text(analyzing ? 'Analyzing…' : 'Analyze match'),

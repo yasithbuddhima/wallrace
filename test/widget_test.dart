@@ -70,4 +70,26 @@ void main() {
     expect(find.text('Blue · Bot'), findsOneWidget);
     expect(find.text('AI opponent'), findsOneWidget);
   });
+
+  testWidgets('the first puzzle can be won and advanced', (tester) async {
+    final semantics = tester.ensureSemantics();
+    try {
+      await tester.pumpWidget(const Wallrace());
+      await tester.tap(find.text('Puzzles'));
+      await tester.pumpAndSettle();
+      final winningJump = find.bySemanticsLabel('E9');
+      await tester.ensureVisible(winningJump);
+      await tester.tap(winningJump);
+      await tester.pumpAndSettle();
+      expect(find.text('Puzzle solved'), findsOneWidget);
+      final next = find.text('Next puzzle');
+      await tester.ensureVisible(next);
+      await tester.tap(next);
+      await tester.pumpAndSettle();
+      expect(find.text('Get Jade to the goal in 1 move.'), findsOneWidget);
+      expect(find.text('At the edge'), findsWidgets);
+    } finally {
+      semantics.dispose();
+    }
+  });
 }
