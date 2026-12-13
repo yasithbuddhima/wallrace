@@ -55,7 +55,9 @@ enum Mode {
 }
 
 class MatchPage extends StatefulWidget {
-  const MatchPage({super.key});
+  const MatchPage({super.key, this.connectToPeer = connectLanSocket});
+
+  final WebSocketChannel Function(Uri) connectToPeer;
 
   @override
   State<MatchPage> createState() => _MatchPageState();
@@ -69,6 +71,8 @@ class _MatchPageState extends State<MatchPage> {
   GameAction? preview;
   String? message;
   int bot = 0;
+  int botSeat = 1;
+  int? disconnectedPlayer;
   int puzzleIndex = 0;
   int puzzleMoves = 0;
   bool showPuzzleHint = false;
@@ -86,8 +90,16 @@ class _MatchPageState extends State<MatchPage> {
   Timer? connectDeadline;
   final invite = TextEditingController();
 
+  bool get canTakeOver =>
+      mode == Mode.multiplayer &&
+      disconnectedPlayer != null &&
+      game.winner == null;
+
   bool get inLanLobby =>
-      mode == Mode.multiplayer && seat == null && game.winner == null;
+      mode == Mode.multiplayer &&
+      seat == null &&
+      game.winner == null &&
+      !canTakeOver;
 
   bool get versusBot => mode == Mode.bot || mode == Mode.puzzle;
   Puzzle get puzzle => puzzles[puzzleIndex];
@@ -103,7 +115,7 @@ class _MatchPageState extends State<MatchPage> {
       !thinking &&
       !awaitingPeer &&
       (mode != Mode.multiplayer || seat == game.turn) &&
-      (!versusBot || game.turn == 0);
+      (!versusBot || game.turn != botSeat);
 
   @override
   void dispose() {
@@ -131,6 +143,8 @@ class _MatchPageState extends State<MatchPage> {
     puzzleMoves = 0;
     showPuzzleHint = false;
     history.clear();
+    botSeat = 1;
+    disconnectedPlayer = null;
     tool = ActionKind.move;
     preview = null;
     message = null;
@@ -184,7 +198,7 @@ class _MatchPageState extends State<MatchPage> {
 
   Future<void> playBotTurn() async {
     if (!versusBot ||
-        game.turn != 1 ||
+        game.turn != botSeat ||
         game.winner != null ||
         puzzleFailed ||
         thinking) return;
@@ -260,7 +274,7 @@ class _MatchPageState extends State<MatchPage> {
     const connectError =
         'Could not connect. Check that both devices are on the same Wi-Fi or hotspot.';
     try {
-      final socket = connectLanSocket(address);
+      final socket = widget.connectToPeer(address);
       channel = socket;
       connectDeadline = Timer(const Duration(seconds: 8), () {
         if (identical(channel, socket)) disconnected(current, connectError);
@@ -344,7 +358,10 @@ class _MatchPageState extends State<MatchPage> {
     if (!mounted || generation != current) return;
     closeConnection();
     setState(() {
+      if (game.winner == null) disconnectedPlayer ??= seat;
       seat = null;
+      preview = null;
+      tool = ActionKind.move;
       roomInvites = const [];
       awaitingPeer = false;
       rematchRequested = false;
@@ -352,6 +369,19 @@ class _MatchPageState extends State<MatchPage> {
       networkStatus = null;
       if (game.winner == null) message = reason;
     });
+  }
+
+  void finishAgainstBot() {
+    if (!canTakeOver) return;
+    final player = disconnectedPlayer!;
+    setState(() {
+      mode = Mode.bot;
+      botSeat = 1 - player;
+      seat = player;
+      disconnectedPlayer = null;
+      message = null;
+    });
+    unawaited(playBotTurn());
   }
 
   Future<void> copyInvite(LanInvite code) async {
@@ -400,6 +430,7 @@ class _MatchPageState extends State<MatchPage> {
     if (mode == Mode.puzzle) return puzzle.title;
     if (game.winner case final player?) return names[player] + ' wins';
     if (networkStatus != null && seat == null) return networkStatus!;
+    if (canTakeOver) return 'Wi-Fi match disconnected';
     if (mode == Mode.multiplayer && seat == null) return 'Play over Wi-Fi';
     if (thinking) return botName(bot) + ' is thinking';
     return names[game.turn] + ' to play';
@@ -560,7 +591,7 @@ class _MatchPageState extends State<MatchPage> {
       );
 
   String playerLabel(int player) {
-    if (versusBot && player == 1) return names[player] + ' · Bot';
+    if (versusBot && player == botSeat) return names[player] + ' · Bot';
     return names[player] + (seat == player ? ' · You' : '');
   }
 
@@ -702,11 +733,27 @@ class _MatchPageState extends State<MatchPage> {
                 ],
                 onChanged: (value) {
                   if (value == null || value == bot) return;
-                  bot = value;
-                  start(Mode.bot);
+                  if (seat != null) {
+                    setState(() => bot = value);
+                  } else {
+                    bot = value;
+                    start(Mode.bot);
+                  }
                 },
               ),
             if (inLanLobby) multiplayerControls(),
+            if (canTakeOver)
+              Wrap(
+                spacing: 8,
+                children: [
+                  FilledButton(
+                      onPressed: finishAgainstBot,
+                      child: const Text('Finish against bot')),
+                  TextButton(
+                      onPressed: () => start(Mode.multiplayer),
+                      child: const Text('New Wi-Fi game')),
+                ],
+              ),
             if (mode != Mode.multiplayer || seat != null) ...[
               const SizedBox(height: 10),
               SegmentedButton<ActionKind>(

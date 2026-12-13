@@ -1,7 +1,11 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:ui' show Size;
 
+import 'package:flutter/material.dart' show MaterialApp;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wallrace/main.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
 
 void main() {
   testWidgets('local duel accepts a move and a wall', (tester) async {
@@ -92,4 +96,68 @@ void main() {
       semantics.dispose();
     }
   });
+
+  testWidgets('a LAN guest can finish the current board against a bot',
+      (tester) async {
+    final channel = TestLanChannel();
+    final semantics = tester.ensureSemantics();
+    try {
+      await tester.pumpWidget(
+          MaterialApp(home: MatchPage(connectToPeer: (_) => channel)));
+      await tester.tap(find.text('Multiplayer'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+          find.bySemanticsLabel('Invite code'), '192.168.1.5:5000/ABCD23');
+      await tester.tap(find.text('Join'));
+      channel.packet(['ready', 1, 'ABCD23']);
+      channel.packet([
+        'action',
+        [0, 1, 4]
+      ]);
+      channel.packet([
+        'action',
+        [0, 7, 4]
+      ]);
+      channel.packet([
+        'action',
+        [1, 2, 3]
+      ]);
+      channel.packet(['left', 'Your opponent disconnected.']);
+      await tester.pumpAndSettle();
+      final takeover = find.text('Finish against bot');
+      await tester.ensureVisible(takeover);
+      await tester.tap(takeover);
+      await tester.pumpAndSettle();
+      expect(find.text('Blue to play'), findsOneWidget);
+      expect(find.text('Jade · Bot'), findsOneWidget);
+      expect(find.text('Blue · You'), findsOneWidget);
+      expect(find.text('9 walls'), findsOneWidget);
+      expect(find.bySemanticsLabel('Jade on E2'), findsOneWidget);
+      expect(find.bySemanticsLabel('Blue on E8'), findsOneWidget);
+    } finally {
+      semantics.dispose();
+      await channel.packets.close();
+    }
+  });
+}
+
+class TestLanChannel extends Fake implements WebSocketChannel {
+  final packets = StreamController<Object?>();
+  final output = TestLanSink();
+
+  void packet(List<Object> content) => packets.add(jsonEncode(content));
+
+  @override
+  Stream<Object?> get stream => packets.stream;
+
+  @override
+  Future<void> get ready async {}
+
+  @override
+  WebSocketSink get sink => output;
+}
+
+class TestLanSink extends Fake implements WebSocketSink {
+  @override
+  Future<void> close([int? closeCode, String? closeReason]) async {}
 }
